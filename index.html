@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SHANDONG JAD 汽车零件 PWA</title>
+    <link rel="manifest" href="./manifest.json">
+    <link rel="icon" href="./images/icon-192.png" sizes="192x192">
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Roboto', Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            color: #333;
+            line-height: 1.6;
+            overflow-x: hidden;
+        }
+
+        /* 搜索和品牌固定在顶部 */
+        #header {
+            position: sticky;
+            top: 0;
+            z-index: 10;
+            background: white;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            padding: 10px 20px;
+        }
+
+        #search {
+            width: 100%;
+            padding: 12px 16px;
+            margin-bottom: 16px;
+            border: 2px solid #ddd;
+            border-radius: 25px;
+            font-size: 16px;
+            transition: border-color 0.3s ease;
+            box-sizing: border-box;
+        }
+
+        #search:focus {
+            border-color: #007bff;
+            outline: none;
+        }
+
+        #brands {
+            display: flex;
+            flex-wrap: nowrap;
+            gap: 8px;
+            margin-bottom: 16px;
+            overflow-x: auto;
+            padding-bottom: 8px;
+        }
+
+        #brands .brand-btn {
+            flex-shrink: 0;
+            padding: 8px 16px;
+            background: linear-gradient(45deg, #007bff, #0056b3);
+            color: white;
+            border: none;
+            border-radius: 20px;
+            cursor: pointer;
+            font-weight: 700;
+            transition: transform 0.2s ease;
+            white-space: nowrap;
+        }
+
+        #brands .brand-btn:hover, #brands .brand-btn.active {
+            transform: scale(1.05);
+            background: linear-gradient(45deg, #28a745, #20c997);
+        }
+
+        #products {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 20px;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 0 20px;
+            contain: layout;
+        }
+
+        .product {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            transition: transform 0.3s ease;
+            overflow: hidden;
+        }
+
+        .product:hover {
+            transform: translateY(-5px);
+        }
+
+        .product img {
+            width: 100%;
+            height: 150px;
+            object-fit: cover;
+            border-radius: 8px;
+            margin-bottom: 12px;
+            background: #ddd;
+            display: block;
+        }
+
+        .jad {
+            font-weight: 700;
+            color: #007bff;
+            font-size: 18px;
+            margin-bottom: 8px;
+        }
+
+        .oem {
+            font-size: 14px;
+            color: #666;
+            margin-bottom: 4px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .model {
+            font-size: 14px;
+            color: #333;
+            margin-bottom: 8px;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        #load-more {
+            text-align: center;
+            margin: 20px 0;
+            padding: 0 20px;
+        }
+
+        #load-more button {
+            padding: 10px 20px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+
+        #load-more button:hover {
+            background: #0056b3;
+        }
+
+        h1, h2 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 10px;
+        }
+
+        #current-brand {
+            color: #007bff;
+            font-weight: 600;
+            margin: 10px 0;
+        }
+
+        @media (max-width: 768px) {
+            #brands {
+                flex-direction: column;
+                overflow-x: visible;
+            }
+            #products {
+                grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+                gap: 16px;
+                padding: 0 10px;
+            }
+            .product:hover { transform: none; }
+        }
+
+        @media (max-width: 480px) {
+            #products {
+                grid-template-columns: 1fr;
+            }
+            .product img { height: 120px; }
+        }
+    </style>
+</head>
+<body>
+    <div id="header">
+        <h1>SHANDONG JAD 零件目录</h1>
+        <input type="text" id="search" placeholder="输入 OE 号码搜索" oninput="filterProducts()">
+        <h2 id="current-brand">选择品牌：</h2>
+        <div id="brands"></div>
+    </div>
+    <div id="products"></div>
+    <div id="load-more"></div>
+
+    <script src="./products.js"></script>
+    <script>
+        let currentBrand = null;
+        let currentProducts = [];
+        let displayStart = 0;
+        const batchSize = 20;
+
+        /* 预处理数据：为所有产品添加 brand 属性 */
+        Object.keys(productsByBrand).forEach(brand => {
+            productsByBrand[brand] = productsByBrand[brand].map(p => ({
+                ...p,
+                brand: brand,
+                oeStandard: p.oem ? p.oem.replace(/ /g, '').toUpperCase() : '',
+                oeArray: p.oem ? p.oem.toLowerCase().split(/\s+/) : []
+            }));
+        });
+
+        let allProductsWithBrand = [].concat(...Object.values(productsByBrand));
+
+        function renderBrands() {
+            const brandsDiv = document.getElementById('brands');
+            brandsDiv.innerHTML = Object.keys(productsByBrand).map(brand => 
+                `<button class="brand-btn ${currentBrand === brand ? 'active' : ''}" onclick="showBrand('${brand}')">${brand}</button>`
+            ).join('');
+        }
+
+        function showBrand(brand) {
+            currentBrand = brand;
+            document.getElementById('current-brand').textContent = `品牌：${brand}`;
+            currentProducts = productsByBrand[brand];
+            displayStart = 0;
+            document.getElementById('products').innerHTML = '';
+            displayProducts(currentProducts);
+            document.querySelectorAll('.brand-btn').forEach(btn => btn.classList.remove('active'));
+            event.target.classList.add('active');
+        }
+
+        function displayProducts(products) {
+            const container = document.getElementById('products');
+            const end = Math.min(displayStart + batchSize, products.length);
+            const batch = products.slice(displayStart, end);
+            batch.forEach(p => {
+                const div = document.createElement('div');
+                div.className = 'product';
+                const oemText = p.oem ? p.oem.substring(0, 30) + '...' : 'N/A';
+                div.innerHTML = `
+                    <img src="https://image.jadarmtech.com/${p.brand.toUpperCase()}/${p.jad}.jpg" alt="${p.model}" loading="lazy" onerror="this.style.display='none'">
+                    <div class="jad">JAD: ${p.jad}</div>
+                    <div class="oem">OE: ${oemText}</div>
+                    <div class="model">车型: ${p.model}</div>
+                    <div>${p.description}</div>
+                `;
+                container.appendChild(div);
+            });
+
+            const loadMoreDiv = document.getElementById('load-more');
+            if (end < products.length) {
+                loadMoreDiv.innerHTML = `<button onclick="loadMore()">加载更多 (${end}/${products.length})</button>`;
+            } else {
+                loadMoreDiv.innerHTML = `<p>全部加载完成！(${products.length} 款)</p>`;
+            }
+        }
+
+        function loadMore() {
+            displayStart += batchSize;
+            displayProducts(currentProducts);
+        }
+
+        /* 优化 OE 搜索：忽略空格，直接包含匹配 */
+        function filterProducts() {
+            const query = document.getElementById('search').value.trim();
+            if (!query) {
+                if (currentBrand) {
+                    currentProducts = productsByBrand[currentBrand];
+                } else {
+                    currentProducts = allProductsWithBrand;
+                }
+                document.getElementById('current-brand').textContent = currentBrand ? `品牌：${currentBrand}` : '所有品牌';
+                displayStart = 0;
+                document.getElementById('products').innerHTML = '';
+                displayProducts(currentProducts);
+                return;
+            }
+
+            const queryStandard = query.replace(/ /g, '').toUpperCase();  // 去空格上大写
+            let filtered = allProductsWithBrand.filter(p => {
+                /* 优先 OE 精确匹配：忽略空格 */
+                if (p.oeStandard.includes(queryStandard)) {
+                    return true;
+                }
+                /* 次要 JAD/车型 */
+                if (p.jad.toUpperCase().includes(queryStandard) || p.model.toUpperCase().includes(query)) {
+                    return true;
+                }
+                return false;
+            });
+
+            if (currentBrand) {
+                filtered = filtered.filter(p => p.brand === currentBrand);
+            }
+
+            currentProducts = filtered;
+            displayStart = 0;
+            document.getElementById('products').innerHTML = '';
+            displayProducts(currentProducts);
+
+            document.getElementById('current-brand').textContent = `搜索 "${query}"：${filtered.length} 款结果`;
+        }
+
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('./sw.js');
+        }
+
+        renderBrands();
+        if (Object.keys(productsByBrand).length > 0) {
+            showBrand(Object.keys(productsByBrand)[0]);
+        }
+    </script>
+</body>
+</html>
